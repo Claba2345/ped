@@ -1,0 +1,38 @@
+{
+	"schemaVersion": 1,
+	"id": "petsmod",
+	"version": "${version}",
+	"name": "PetsMod",
+	"description": "This is an example description! Tell everyone what your mod is about!",
+	"authors": [
+		"Me!"
+	],
+	"contact": {
+		"homepage": "https://fabricmc.net/",
+		"sources": "https://github.com/FabricMC/fabric-example-mod"
+	},
+	"license": "CC0-1.0",
+	"icon": "assets/petsmod/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.claba.petsnod.PetsMod"
+		],
+		"client": [
+			"com.claba.petsnod.client.PetsModClient"
+		]
+	},
+	"mixins": [
+		"petsmod.mixins.json",
+		{
+			"config": "petsmod.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~1.20.1",
+		"java": ">=17",
+		"fabric-api": "*"
+	}
+}
