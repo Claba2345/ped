@@ -1,7 +1,7 @@
 package com.claba.petsmod;
 
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityTypeBuilder;
@@ -18,6 +18,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.PathfinderMob;
@@ -90,8 +91,8 @@ public class PetsMod implements ModInitializer {
         // Спавн голема при ПЕРВОМ входе игрока в мир
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.player;
-            if (!player.getScoreboardTags().contains("petsmod_has_miner_golem")) {
-                player.addScoreboardTag("petsmod_has_miner_golem");
+            if (!player.getTags().contains("petsmod_has_miner_golem")) {
+                player.addTag("petsmod_has_miner_golem");
                 ServerLevel level = player.serverLevel();
                 CobbleGolemEntity golem = COBBLE_GOLEM.create(level);
                 if (golem != null) {
@@ -122,9 +123,9 @@ public class PetsMod implements ModInitializer {
 
         public CobbleGolemEntity(EntityType<? extends CobbleGolemEntity> type, Level level) {
             super(type, level);
-            this.setCustomName(Component.literal("Голем-шахтёр")); // Имя над головой
-            this.setCustomNameVisible(true);                        // Всегда видно
-            this.setPersistenceRequired();                          // Не деспавнится
+            this.setCustomName(Component.literal("Голем-шахтёр"));
+            this.setCustomNameVisible(true);
+            this.setPersistenceRequired();
         }
 
         // Ровно 10.0D ХП = 5 сердечек
@@ -173,19 +174,20 @@ public class PetsMod implements ModInitializer {
             this.goalSelector.addGoal(4, new LookAtPlayerGoal(this, Player.class, 8.0F));
             // Целью может быть ТОЛЬКО Monster — владельца (Player) голем никогда не атакует
             this.targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(
-                    this, Monster.class, 10, false, true, this::shouldAttackMonster));
+                    this, Monster.class, 10, false, true,
+                    (LivingEntity target) -> {
+                        Player owner = getOwner();
+                        if (owner == null) return false;
+                        return target instanceof Monster && (
+                                ((Monster) target).getTarget() == owner ||
+                                target.distanceToSqr(owner) < 256.0
+                        );
+                    }));
         }
 
-        // Убивает мобов, атакующих владельца или находящихся рядом с ним (16 блоков)
-        private boolean shouldAttackMonster(Monster monster) {
-            Player owner = getOwner();
-            if (owner == null) return false;
-            return monster.getTarget() == owner || monster.distanceToSqr(owner) < 256.0;
-        }
-
-        // PathfinderMob требует реализовать этот метод
+        // PathfinderMob требует реализовать этот метод — должен быть public
         @Override
-        protected float getWalkTargetValue(BlockPos pos, LevelReader level) {
+        public float getWalkTargetValue(BlockPos pos, LevelReader level) {
             return 0.0F;
         }
 
