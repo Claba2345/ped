@@ -28,7 +28,6 @@ import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
-import net.minecraft.world.entity.ai.goal.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
@@ -43,6 +42,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -172,23 +172,71 @@ public class PetsMod implements ModInitializer {
             this.goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.2, true));
             this.goalSelector.addGoal(3, new WaterAvoidingRandomStrollGoal(this, 0.8));
             this.goalSelector.addGoal(4, new LookAtPlayerGoal(this, Player.class, 8.0F));
-            // Целью может быть ТОЛЬКО Monster — владельца (Player) голем никогда не атакует
-            this.targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(
-                    this, Monster.class, 10, false, true,
-                    (LivingEntity target) -> {
-                        Player owner = getOwner();
-                        if (owner == null) return false;
-                        return target instanceof Monster && (
-                                ((Monster) target).getTarget() == owner ||
-                                target.distanceToSqr(owner) < 256.0
-                        );
-                    }));
+            // Кастомный goal для поиска и атаки монстров
+            this.targetSelector.addGoal(1, new FindAndAttackMonstersGoal());
         }
 
         // PathfinderMob требует реализовать этот метод — должен быть public
         @Override
         public float getWalkTargetValue(BlockPos pos, LevelReader level) {
             return 0.0F;
+        }
+
+        // Кастомный goal для поиска монстров рядом с владельцем
+        private class FindAndAttackMonstersGoal extends Goal {
+            private LivingEntity target;
+            private int searchCooldown;
+
+            FindAndAttackMonstersGoal() {
+                this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
+            }
+
+            @Override
+            public boolean canUse() {
+                Player owner = getOwner();
+                if (owner == null) return false;
+
+                if (searchCooldown > 0) {
+                    searchCooldown--;
+                    return false;
+                }
+
+                // Ищем монстров в радиусе 16 блоков от владельца
+                List<Monster> monsters = CobbleGolemEntity.this.level().getEntitiesOfClass(
+                        Monster.class,
+                        owner.getBoundingBox().inflate(16.0)
+                );
+
+                for (Monster monster : monsters) {
+                    if (monster.isAlive() && monster.distanceTo(owner) < 16.0) {
+                        target = monster;
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            @Override
+            public void start() {
+                if (target != null) {
+                    CobbleGolemEntity.this.setTarget(target);
+                }
+            }
+
+            @Override
+            public void tick() {
+                if (target != null && target.isAlive()) {
+                    CobbleGolemEntity.this.getLookControl().setLookAt(target);
+                }
+            }
+
+            @Override
+            public void stop() {
+                target = null;
+                searchCooldown = 20; // Пауза перед следующим поиском
+                CobbleGolemEntity.this.setTarget(null);
+            }
         }
 
         // Следование за владельцем + телепорт, если отошёл дальше 16 блоков
