@@ -1,24 +1,36 @@
 package com.claba.petsmod;
 
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
-import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
 import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityTypeBuilder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.TargetGoal;
+import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
@@ -28,6 +40,10 @@ import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.EnumSet;
+import java.util.UUID;
 
 public class PetsMod implements ModInitializer {
     public static final String MOD_ID = "petsmod";
@@ -36,12 +52,12 @@ public class PetsMod implements ModInitializer {
     public static final Block PETS_CUBE = registerBlock("pets_cube",
             new Block(BlockBehaviour.Properties.of().strength(2.0f)));
 
-    // --- МОБ ---
+    // --- МОБ: ГОЛЕМ-ШАХТЁР ---
     public static final EntityType<CobbleGolemEntity> COBBLE_GOLEM = Registry.register(
             BuiltInRegistries.ENTITY_TYPE,
             new ResourceLocation(MOD_ID, "cobble_golem"),
             FabricEntityTypeBuilder.create(MobCategory.CREATURE, CobbleGolemEntity::new)
-                    .dimensions(EntityDimensions.scalable(0.9f, 1.8f)) // Размер хитбокса (подгони под модель)
+                    .dimensions(EntityDimensions.scalable(0.75f, 1.1f))
                     .trackRangeChunks(10)
                     .build()
     );
@@ -50,7 +66,7 @@ public class PetsMod implements ModInitializer {
     public static final Item COBBLE_GOLEM_SPAWN_EGG = Registry.register(
             BuiltInRegistries.ITEM,
             new ResourceLocation(MOD_ID, "cobble_golem_spawn_egg"),
-            new SpawnEggItem(COBBLE_GOLEM, 0x8B8B8B, 0x5A5A5A, new Item.Properties()) // Серые цвета (как булыжник)
+            new SpawnEggItem(COBBLE_GOLEM, 0x8B8B8B, 0x4E9A6E, new Item.Properties())
     );
 
     // --- ВКЛАДКА КРЕАТИВА ---
@@ -69,18 +85,25 @@ public class PetsMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        // 1. Регистрация характеристик (ХП и т.д.)
+        // 1. Регистрация характеристик (ровно 10 ХП)
         FabricDefaultAttributeRegistry.register(COBBLE_GOLEM, CobbleGolemEntity.createAttributes());
 
-        // 2. Настройка естественного спавна в мире (в любом биоме Верхнего мира)
-        BiomeModifications.addSpawn(
-                BiomeSelectors.foundInOverworld(),
-                MobCategory.CREATURE,
-                COBBLE_GOLEM,
-                10, // Вес спавна (чем выше, тем чаще)
-                1,  // Минимальное количество в группе
-                2   // Максимальное количество в группе
-        );
+        // 2. Автоматический спавн Голема-шахтёра при первом входе игрока в мир
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            ServerPlayer player = handler.getPlayer();
+            if (!player.getTags().contains("petsmod_has_miner_golem")) {
+                ServerLevel world = player.serverLevel();
+                CobbleGolemEntity golem = COBBLE_GOLEM.create(world);
+                if (golem != null) {
+                    golem.moveTo(player.getX() + 1.5, player.getY(), player.getZ() + 1.5, player.getYRot(), 0.0F);
+                    golem.setOwnerUUID(player.getUUID());
+                    golem.setCustomName(Component.literal("Голем-шахтёр"));
+                    golem.setCustomNameVisible(true);
+                    world.addFreshEntity(golem);
+                    player.addTag("petsmod_has_miner_golem");
+                }
+            }
+        });
     }
 
     private static Block registerBlock(String name, Block block) {
@@ -94,32 +117,116 @@ public class PetsMod implements ModInitializer {
     }
 
     // ==========================================
-    // ВНУТРЕННИЙ КЛАСС МОБА (Вся логика в одном файле)
+    // ВНУТРЕННИЙ КЛАСС МОБА: ГОЛЕМ-ШАХТЁР
     // ==========================================
     public static class CobbleGolemEntity extends Animal {
+        @Nullable
+        private UUID ownerUUID;
+
         public CobbleGolemEntity(EntityType<? extends Animal> entityType, Level world) {
             super(entityType, world);
+            this.setCustomName(Component.literal("Голем-шахтёр"));
         }
 
-        // Регистрация ХП, скорости и других атрибутов
         public static AttributeSupplier.Builder createAttributes() {
             return Animal.createLivingAttributes()
-                    .add(Attributes.MAX_HEALTH, 20.0D)       // 10 сердец
-                    .add(Attributes.MOVEMENT_SPEED, 0.25D)   // Скорость ходьбы
-                    .add(Attributes.FOLLOW_RANGE, 16.0D);    // Дальность обнаружения игрока
+                    .add(Attributes.MAX_HEALTH, 10.0D)       // Ровно 10 ХП (5 сердечек)
+                    .add(Attributes.MOVEMENT_SPEED, 0.30D)   // Скорость ходьбы
+                    .add(Attributes.ATTACK_DAMAGE, 4.0D)     // Урон по врагам
+                    .add(Attributes.FOLLOW_RANGE, 24.0D);    // Дальность поиска врагов
         }
 
-        // Настройка ИИ
+        public void setOwnerUUID(@Nullable UUID uuid) {
+            this.ownerUUID = uuid;
+        }
+
+        @Nullable
+        public UUID getOwnerUUID() {
+            return this.ownerUUID;
+        }
+
+        @Nullable
+        public LivingEntity getOwner() {
+            if (this.ownerUUID == null) return null;
+            return this.level().getPlayerByUUID(this.ownerUUID);
+        }
+
         @Override
         protected void registerGoals() {
-            this.goalSelector.addGoal(0, new FloatGoal(this)); // Не тонуть
-            this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 1.0D)); // Бродить, избегая воды
-            this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 6.0F)); // Смотреть на игрока
+            this.goalSelector.addGoal(0, new FloatGoal(this));
+            this.goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.2D, true));
+            this.goalSelector.addGoal(2, new FollowOwnerGoal(this, 1.15D, 4.0F, 2.0F));
+            this.goalSelector.addGoal(3, new WaterAvoidingRandomStrollGoal(this, 1.0D));
+            this.goalSelector.addGoal(4, new LookAtPlayerGoal(this, Player.class, 8.0F));
+            this.goalSelector.addGoal(5, new RandomLookAroundGoal(this));
+
+            // Защита владельца: бьёт тех, кто атакует владельца, и всех враждебных мобов рядом
+            this.targetSelector.addGoal(1, new OwnerHurtByTargetGoal(this));
+            this.targetSelector.addGoal(2, new OwnerHurtTargetGoal(this));
+            this.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, Monster.class, true));
+        }
+
+        // Гарантия, что Голем-шахтёр НИКОГДА не выберет целью своего владельца
+        @Override
+        public boolean canAttack(LivingEntity target) {
+            if (target instanceof Player && this.ownerUUID != null && target.getUUID().equals(this.ownerUUID)) {
+                return false;
+            }
+            return super.canAttack(target);
+        }
+
+        // Игрок может ударить голема, но голем не обидится на владельца
+        @Override
+        public boolean hurt(DamageSource source, float amount) {
+            boolean damaged = super.hurt(source, amount);
+            if (damaged && source.getEntity() instanceof LivingEntity attacker) {
+                if (this.ownerUUID == null || !attacker.getUUID().equals(this.ownerUUID)) {
+                    this.setTarget(attacker);
+                } else {
+                    this.setTarget(null);
+                }
+            }
+            return damaged;
+        }
+
+        // При спавне из яйца призыва привязывается к ближайшему игроку
+        @Override
+        public void onAddedToWorld() {
+            super.onAddedToWorld();
+            if (!this.level().isClientSide && this.ownerUUID == null) {
+                Player nearest = this.level().getNearestPlayer(this, 10.0D);
+                if (nearest != null) {
+                    this.ownerUUID = nearest.getUUID();
+                }
+            }
+        }
+
+        @Override
+        public void addAdditionalSaveData(CompoundTag tag) {
+            super.addAdditionalSaveData(tag);
+            if (this.ownerUUID != null) {
+                tag.putUUID("OwnerUUID", this.ownerUUID);
+            }
+        }
+
+        @Override
+        public void readAdditionalSaveData(CompoundTag tag) {
+            super.readAdditionalSaveData(tag);
+            if (tag.hasUUID("OwnerUUID")) {
+                this.ownerUUID = tag.getUUID("OwnerUUID");
+            }
         }
 
         @Override
         public boolean isFood(ItemStack stack) {
-            return false; // Оставь false, или верни true для конкретного предмета, если хочешь его разводить
+            return false;
         }
-    }
-}
+
+        @Nullable
+        @Override
+        public AgeableMob getBreedOffspring(ServerLevel level, AgeableMob otherParent) {
+            return null;
+        }
+
+        // --- ИИ: СЛЕДОВАНИЕ ЗА ВЛАДЕЛЬЦЕМ ---
+        static class FollowOwnerGoal extends Goal {
