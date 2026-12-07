@@ -16,10 +16,10 @@
 	"environment": "*",
 	"entrypoints": {
 		"main": [
-			"com.claba.petsnod.PetsMod"
+			"com.claba.petsmod.PetsMod"
 		],
 		"client": [
-			"com.claba.petsnod.client.PetsModClient"
+			"com.claba.petsmod.client.PetsModClient"
 		]
 	},
 	"mixins": [
