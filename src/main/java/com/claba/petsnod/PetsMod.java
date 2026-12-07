@@ -48,11 +48,9 @@ import java.util.UUID;
 public class PetsMod implements ModInitializer {
     public static final String MOD_ID = "petsmod";
 
-    // --- БЛОК ---
     public static final Block PETS_CUBE = registerBlock("pets_cube",
             new Block(BlockBehaviour.Properties.of().strength(2.0f)));
 
-    // --- МОБ: ГОЛЕМ-ШАХТЁР ---
     public static final EntityType<CobbleGolemEntity> COBBLE_GOLEM = Registry.register(
             BuiltInRegistries.ENTITY_TYPE,
             new ResourceLocation(MOD_ID, "cobble_golem"),
@@ -62,14 +60,12 @@ public class PetsMod implements ModInitializer {
                     .build()
     );
 
-    // --- ЯЙЦО ПРИЗЫВА ---
     public static final Item COBBLE_GOLEM_SPAWN_EGG = Registry.register(
             BuiltInRegistries.ITEM,
             new ResourceLocation(MOD_ID, "cobble_golem_spawn_egg"),
             new SpawnEggItem(COBBLE_GOLEM, 0x8B8B8B, 0x4E9A6E, new Item.Properties())
     );
 
-    // --- ВКЛАДКА КРЕАТИВА ---
     public static final CreativeModeTab PETS_GROUP = Registry.register(
             BuiltInRegistries.CREATIVE_MODE_TAB,
             new ResourceLocation(MOD_ID, "pets"),
@@ -85,10 +81,8 @@ public class PetsMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        // 1. Регистрация характеристик (ровно 10 ХП)
         FabricDefaultAttributeRegistry.register(COBBLE_GOLEM, CobbleGolemEntity.createAttributes());
 
-        // 2. Автоматический спавн Голема-шахтёра при первом входе игрока в мир
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.getPlayer();
             if (!player.getTags().contains("petsmod_has_miner_golem")) {
@@ -116,9 +110,6 @@ public class PetsMod implements ModInitializer {
                 new BlockItem(block, new Item.Properties()));
     }
 
-    // ==========================================
-    // ВНУТРЕННИЙ КЛАСС МОБА: ГОЛЕМ-ШАХТЁР
-    // ==========================================
     public static class CobbleGolemEntity extends Animal {
         @Nullable
         private UUID ownerUUID;
@@ -130,10 +121,10 @@ public class PetsMod implements ModInitializer {
 
         public static AttributeSupplier.Builder createAttributes() {
             return Animal.createLivingAttributes()
-                    .add(Attributes.MAX_HEALTH, 10.0D)       // Ровно 10 ХП (5 сердечек)
-                    .add(Attributes.MOVEMENT_SPEED, 0.30D)   // Скорость ходьбы
-                    .add(Attributes.ATTACK_DAMAGE, 4.0D)     // Урон по врагам
-                    .add(Attributes.FOLLOW_RANGE, 24.0D);    // Дальность поиска врагов
+                    .add(Attributes.MAX_HEALTH, 10.0D)
+                    .add(Attributes.MOVEMENT_SPEED, 0.30D)
+                    .add(Attributes.ATTACK_DAMAGE, 4.0D)
+                    .add(Attributes.FOLLOW_RANGE, 24.0D);
         }
 
         public void setOwnerUUID(@Nullable UUID uuid) {
@@ -160,13 +151,11 @@ public class PetsMod implements ModInitializer {
             this.goalSelector.addGoal(4, new LookAtPlayerGoal(this, Player.class, 8.0F));
             this.goalSelector.addGoal(5, new RandomLookAroundGoal(this));
 
-            // Защита владельца: бьёт тех, кто атакует владельца, и всех враждебных мобов рядом
             this.targetSelector.addGoal(1, new OwnerHurtByTargetGoal(this));
             this.targetSelector.addGoal(2, new OwnerHurtTargetGoal(this));
             this.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, Monster.class, true));
         }
 
-        // Гарантия, что Голем-шахтёр НИКОГДА не выберет целью своего владельца
         @Override
         public boolean canAttack(LivingEntity target) {
             if (target instanceof Player && this.ownerUUID != null && target.getUUID().equals(this.ownerUUID)) {
@@ -175,7 +164,6 @@ public class PetsMod implements ModInitializer {
             return super.canAttack(target);
         }
 
-        // Игрок может ударить голема, но голем не обидится на владельца
         @Override
         public boolean hurt(DamageSource source, float amount) {
             boolean damaged = super.hurt(source, amount);
@@ -189,7 +177,6 @@ public class PetsMod implements ModInitializer {
             return damaged;
         }
 
-        // При спавне из яйца призыва привязывается к ближайшему игроку
         @Override
         public void onAddedToWorld() {
             super.onAddedToWorld();
@@ -228,5 +215,26 @@ public class PetsMod implements ModInitializer {
             return null;
         }
 
-        // --- ИИ: СЛЕДОВАНИЕ ЗА ВЛАДЕЛЬЦЕМ ---
         static class FollowOwnerGoal extends Goal {
+            private final CobbleGolemEntity golem;
+            private LivingEntity owner;
+            private final double speedModifier;
+            private final float startDistance;
+            private final float stopDistance;
+            private int timeToRecalcPath;
+
+            public FollowOwnerGoal(CobbleGolemEntity golem, double speed, float startDist, float stopDist) {
+                this.golem = golem;
+                this.speedModifier = speed;
+                this.startDistance = startDist;
+                this.stopDistance = stopDist;
+                this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+            }
+
+            @Override
+            public boolean canUse() {
+                LivingEntity livingEntity = this.golem.getOwner();
+                if (livingEntity == null || livingEntity.isSpectator()) return false;
+        }
+    }
+}
