@@ -13,11 +13,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -27,9 +27,6 @@ import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
-import net.minecraft.world.entity.ai.goal.target.TargetGoal;
-import net.minecraft.world.entity.ai.targeting.TargetingConditions;
-import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
@@ -110,17 +107,17 @@ public class PetsMod implements ModInitializer {
                 new BlockItem(block, new Item.Properties()));
     }
 
-    public static class CobbleGolemEntity extends Animal {
+    public static class CobbleGolemEntity extends PathfinderMob {
         @Nullable
         private UUID ownerUUID;
 
-        public CobbleGolemEntity(EntityType<? extends Animal> entityType, Level world) {
+        public CobbleGolemEntity(EntityType<? extends PathfinderMob> entityType, Level world) {
             super(entityType, world);
             this.setCustomName(Component.literal("Голем-шахтёр"));
         }
 
         public static AttributeSupplier.Builder createAttributes() {
-            return Animal.createLivingAttributes()
+            return PathfinderMob.createMobAttributes()
                     .add(Attributes.MAX_HEALTH, 10.0D)
                     .add(Attributes.MOVEMENT_SPEED, 0.30D)
                     .add(Attributes.ATTACK_DAMAGE, 4.0D)
@@ -132,28 +129,20 @@ public class PetsMod implements ModInitializer {
         }
 
         @Nullable
-        public UUID getOwnerUUID() {
-            return this.ownerUUID;
-        }
-
-        @Nullable
         public LivingEntity getOwner() {
-            if (this.ownerUUID == null) return null;
-            return this.level().getPlayerByUUID(this.ownerUUID);
+            return this.ownerUUID == null ? null : this.level().getPlayerByUUID(this.ownerUUID);
         }
 
         @Override
         protected void registerGoals() {
             this.goalSelector.addGoal(0, new FloatGoal(this));
             this.goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.2D, true));
-            this.goalSelector.addGoal(2, new FollowOwnerGoal(this, 1.15D, 4.0F, 2.0F));
+            this.goalSelector.addGoal(2, new FollowOwnerGoal(this));
             this.goalSelector.addGoal(3, new WaterAvoidingRandomStrollGoal(this, 1.0D));
             this.goalSelector.addGoal(4, new LookAtPlayerGoal(this, Player.class, 8.0F));
             this.goalSelector.addGoal(5, new RandomLookAroundGoal(this));
 
-            this.targetSelector.addGoal(1, new OwnerHurtByTargetGoal(this));
-            this.targetSelector.addGoal(2, new OwnerHurtTargetGoal(this));
-            this.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, Monster.class, true));
+            this.targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Monster.class, true));
         }
 
         @Override
@@ -191,50 +180,50 @@ public class PetsMod implements ModInitializer {
         @Override
         public void addAdditionalSaveData(CompoundTag tag) {
             super.addAdditionalSaveData(tag);
-            if (this.ownerUUID != null) {
-                tag.putUUID("OwnerUUID", this.ownerUUID);
-            }
+            if (this.ownerUUID != null) tag.putUUID("OwnerUUID", this.ownerUUID);
         }
 
         @Override
         public void readAdditionalSaveData(CompoundTag tag) {
             super.readAdditionalSaveData(tag);
-            if (tag.hasUUID("OwnerUUID")) {
-                this.ownerUUID = tag.getUUID("OwnerUUID");
-            }
-        }
-
-        @Override
-        public boolean isFood(ItemStack stack) {
-            return false;
-        }
-
-        @Nullable
-        @Override
-        public AgeableMob getBreedOffspring(ServerLevel level, AgeableMob otherParent) {
-            return null;
+            if (tag.hasUUID("OwnerUUID")) this.ownerUUID = tag.getUUID("OwnerUUID");
         }
 
         static class FollowOwnerGoal extends Goal {
             private final CobbleGolemEntity golem;
             private LivingEntity owner;
-            private final double speedModifier;
-            private final float startDistance;
-            private final float stopDistance;
-            private int timeToRecalcPath;
+            private int timer;
 
-            public FollowOwnerGoal(CobbleGolemEntity golem, double speed, float startDist, float stopDist) {
+            public FollowOwnerGoal(CobbleGolemEntity golem) {
                 this.golem = golem;
-                this.speedModifier = speed;
-                this.startDistance = startDist;
-                this.stopDistance = stopDist;
                 this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
             }
 
             @Override
             public boolean canUse() {
-                LivingEntity livingEntity = this.golem.getOwner();
-                if (livingEntity == null || livingEntity.isSpectator()) return false;
+                LivingEntity o = this.golem.getOwner();
+                if (o == null || o.isSpectator() || this.golem.distanceToSqr(o) < 16.0D) return false;
+                this.owner = o;
+                return true;
+            }
+
+            @Override
+            public boolean canContinueToUse() {
+                return !this.golem.getNavigation().isDone() && this.golem.distanceToSqr(this.owner) > 4.0D;
+            }
+
+            @Override
+            public void tick() {
+                this.golem.getLookControl().setLookAt(this.owner, 10.0F, (float) this.golem.getMaxHeadXRot());
+                if (--this.timer <= 0) {
+                    this.timer = 10;
+                    if (this.golem.distanceToSqr(this.owner) >= 256.0D) {
+                        this.golem.teleportTo(this.owner.getX() + 1.0, this.owner.getY(), this.owner.getZ() + 1.0);
+                    } else {
+                        this.golem.getNavigation().moveTo(this.owner, 1.15D);
+                    }
+                }
+            }
         }
     }
 }
