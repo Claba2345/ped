@@ -1,93 +1,125 @@
-package com.claba.petsnod.client.model;
+package com.claba.petsmod;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.minecraft.client.model.EntityModel;
-import net.minecraft.client.model.geom.ModelLayerLocation;
-import net.minecraft.client.model.geom.ModelPart;
-import net.minecraft.client.model.geom.PartPose;
-import net.minecraft.client.model.geom.builders.CubeDeformation;
-import net.minecraft.client.model.geom.builders.CubeListBuilder;
-import net.minecraft.client.model.geom.builders.LayerDefinition;
-import net.minecraft.client.model.geom.builders.MeshDefinition;
-import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
+import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
+import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityTypeBuilder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.SpawnEggItem;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 
-public class CobbleGolemModel<T extends Entity> extends EntityModel<T> {
-    public static final ModelLayerLocation LAYER_LOCATION = new ModelLayerLocation(new ResourceLocation("petsnod", "cobblegolemmodel"), "main");
-    
-    private final ModelPart bb_main;
-    private final ModelPart waist;
-    private final ModelPart body;
-    private final ModelPart head;
-    private final ModelPart hat;
-    private final ModelPart rightArm;
-    private final ModelPart rightItem;
-    private final ModelPart leftArm;
-    private final ModelPart leftItem;
-    private final ModelPart rightLeg;
-    private final ModelPart leftLeg;
+public class PetsMod implements ModInitializer {
+    public static final String MOD_ID = "petsmod";
 
-    public CobbleGolemModel(ModelPart root) {
-        this.bb_main = root.getChild("bb_main");
-        this.waist = root.getChild("waist");
-        this.body = this.waist.getChild("body");
-        this.head = this.body.getChild("head");
-        this.hat = this.head.getChild("hat");
-        this.rightArm = this.body.getChild("rightArm");
-        this.rightItem = this.rightArm.getChild("rightItem");
-        this.leftArm = this.body.getChild("leftArm");
-        this.leftItem = this.leftArm.getChild("leftItem");
-        this.rightLeg = this.body.getChild("rightLeg");
-        this.leftLeg = this.body.getChild("leftLeg");
-    }
+    // --- БЛОК ---
+    public static final Block PETS_CUBE = registerBlock("pets_cube",
+            new Block(BlockBehaviour.Properties.of().strength(2.0f)));
 
-    public static LayerDefinition createBodyLayer() {
-        MeshDefinition meshdefinition = new MeshDefinition();
-        PartDefinition partdefinition = meshdefinition.getRoot();
+    // --- МОБ ---
+    public static final EntityType<CobbleGolemEntity> COBBLE_GOLEM = Registry.register(
+            BuiltInRegistries.ENTITY_TYPE,
+            new ResourceLocation(MOD_ID, "cobble_golem"),
+            FabricEntityTypeBuilder.create(MobCategory.CREATURE, CobbleGolemEntity::new)
+                    .dimensions(EntityDimensions.scalable(0.9f, 1.8f)) // Размер хитбокса (подгони под модель)
+                    .trackRangeChunks(10)
+                    .build()
+    );
 
-        PartDefinition bb_main = partdefinition.addOrReplaceChild("bb_main", CubeListBuilder.create()
-                .texOffs(46, 27).addBox(-4.5618F, -16.9417F, -5.3099F, 1.5741F, 7.9804F, 2.0F, new CubeDeformation(0.0F))
-                .texOffs(0, 47).addBox(2.9211F, -16.9189F, -5.3099F, 1.5741F, 8.0F, 2.0F, new CubeDeformation(0.0F))
-                .texOffs(46, 23).addBox(-3.05F, -11.0038F, -5.3194F, 5.9544F, 2.0F, 1.9392F, new CubeDeformation(0.0F))
-                .texOffs(16, 31).addBox(-1.0849F, -14.4774F, -5.2865F, 2.0F, 2.0F, 2.0F, new CubeDeformation(0.0F)), PartPose.offset(0.0F, 24.0F, 0.0F));
+    // --- ЯЙЦО ПРИЗЫВА ---
+    public static final Item COBBLE_GOLEM_SPAWN_EGG = Registry.register(
+            BuiltInRegistries.ITEM,
+            new ResourceLocation(MOD_ID, "cobble_golem_spawn_egg"),
+            new SpawnEggItem(COBBLE_GOLEM, 0x8B8B8B, 0x5A5A5A, new Item.Properties()) // Серые цвета (как булыжник)
+    );
 
-        PartDefinition waist = partdefinition.addOrReplaceChild("waist", CubeListBuilder.create(), PartPose.offset(0.0F, 12.0F, 0.0F));
-
-        PartDefinition body = waist.addOrReplaceChild("body", CubeListBuilder.create().texOffs(30, 15).addBox(-4.5F, 15.0F, -2.5F, 9.0F, 3.0F, 5.0F, new CubeDeformation(0.0F)), PartPose.offset(0.0F, -12.0F, 0.0F));
-
-        PartDefinition head = body.addOrReplaceChild("head", CubeListBuilder.create().texOffs(0, 0).addBox(-4.5358F, 7.0F, -3.9858F, 9.0F, 8.0F, 7.3916F, new CubeDeformation(0.0F))
-                .texOffs(32, 10).addBox(-2.9947F, 7.0822F, -5.2865F, 5.9469F, 2.5093F, 1.9151F, new CubeDeformation(0.0F)), PartPose.offset(0.0F, 0.0F, 0.0F));
-
-        PartDefinition hat = head.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.offset(0.0F, 0.0F, 0.0F));
-
-        PartDefinition rightArm = body.addOrReplaceChild("rightArm", CubeListBuilder.create().texOffs(30, 23).addBox(9.2639F, 9.6286F, -2.6366F, 3.0F, 8.0F, 4.0F, new CubeDeformation(0.0F))
-                .texOffs(24, 31).addBox(6.3349F, 8.9729F, -4.0449F, 1.0F, 1.0F, 1.0F, new CubeDeformation(0.0F)), PartPose.offset(-5.0F, 2.0F, 0.0F));
-
-        PartDefinition rightArm_r1 = rightArm.addOrReplaceChild("rightArm_r1", CubeListBuilder.create().texOffs(24, 33).addBox(-0.6366F, -1.3395F, -1.0F, 1.0F, 1.0F, 1.0F, new CubeDeformation(0.0F)), PartPose.offsetAndRotation(3.0133F, 10.2706F, -3.0557F, -0.0175F, -0.0175F, 0.0175F));
-
-        PartDefinition rightItem = rightArm.addOrReplaceChild("rightItem", CubeListBuilder.create(), PartPose.offset(-1.0F, 7.0F, 1.0F));
-
-        PartDefinition leftArm = body.addOrReplaceChild("leftArm", CubeListBuilder.create().texOffs(0, 31).addBox(16.25F, -2.0F, -2.0F, 4.0F, 12.0F, 4.0F, new CubeDeformation(0.0F)), PartPose.offset(5.0F, 2.0F, 0.0F));
-
-        PartDefinition leftItem = leftArm.addOrReplaceChild("leftItem", CubeListBuilder.create(), PartPose.offset(1.0F, 7.0F, 1.0F));
-
-        PartDefinition rightLeg = body.addOrReplaceChild("rightLeg", CubeListBuilder.create().texOffs(32, 0).addBox(-2.0F, 6.0F, -2.0F, 3.0F, 6.0F, 4.0F, new CubeDeformation(0.0F)), PartPose.offset(-1.9F, 12.0F, 0.0F));
-
-        PartDefinition leftLeg = body.addOrReplaceChild("leftLeg", CubeListBuilder.create().texOffs(33, 39).addBox(-1.0F, 6.0F, -2.0F, 3.0F, 6.0F, 4.0F, new CubeDeformation(0.0F)), PartPose.offset(1.9F, 12.0F, 0.0F));
-
-        return LayerDefinition.create(meshdefinition, 64, 64);
-    }
+    // --- ВКЛАДКА КРЕАТИВА ---
+    public static final CreativeModeTab PETS_GROUP = Registry.register(
+            BuiltInRegistries.CREATIVE_MODE_TAB,
+            new ResourceLocation(MOD_ID, "pets"),
+            FabricItemGroup.builder()
+                    .icon(() -> new ItemStack(PETS_CUBE))
+                    .title(Component.literal("Питомцы"))
+                    .displayItems((params, output) -> {
+                        output.accept(PETS_CUBE);
+                        output.accept(COBBLE_GOLEM_SPAWN_EGG);
+                    })
+                    .build()
+    );
 
     @Override
-    public void setupAnim(T entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {
-        // Анимация добавляется сюда
+    public void onInitialize() {
+        // 1. Регистрация характеристик (ХП и т.д.)
+        FabricDefaultAttributeRegistry.register(COBBLE_GOLEM, CobbleGolemEntity.createAttributes());
+
+        // 2. Настройка естественного спавна в мире (в любом биоме Верхнего мира)
+        BiomeModifications.addSpawn(
+                BiomeSelectors.foundInOverworld(),
+                MobCategory.CREATURE,
+                COBBLE_GOLEM,
+                10, // Вес спавна (чем выше, тем чаще)
+                1,  // Минимальное количество в группе
+                2   // Максимальное количество в группе
+        );
     }
 
-    @Override
-    public void renderToBuffer(PoseStack poseStack, VertexConsumer vertexConsumer, int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
-        bb_main.render(poseStack, vertexConsumer, packedLight, packedOverlay, red, green, blue, alpha);
-        waist.render(poseStack, vertexConsumer, packedLight, packedOverlay, red, green, blue, alpha);
+    private static Block registerBlock(String name, Block block) {
+        registerBlockItem(name, block);
+        return Registry.register(BuiltInRegistries.BLOCK, new ResourceLocation(MOD_ID, name), block);
+    }
+
+    private static Item registerBlockItem(String name, Block block) {
+        return Registry.register(BuiltInRegistries.ITEM, new ResourceLocation(MOD_ID, name),
+                new BlockItem(block, new Item.Properties()));
+    }
+
+    // ==========================================
+    // ВНУТРЕННИЙ КЛАСС МОБА (Вся логика в одном файле)
+    // ==========================================
+    public static class CobbleGolemEntity extends Animal {
+        public CobbleGolemEntity(EntityType<? extends Animal> entityType, Level world) {
+            super(entityType, world);
+        }
+
+        // Регистрация ХП, скорости и других атрибутов
+        public static AttributeSupplier.Builder createAttributes() {
+            return Animal.createLivingAttributes()
+                    .add(Attributes.MAX_HEALTH, 20.0D)       // 10 сердец
+                    .add(Attributes.MOVEMENT_SPEED, 0.25D)   // Скорость ходьбы
+                    .add(Attributes.FOLLOW_RANGE, 16.0D);    // Дальность обнаружения игрока
+        }
+
+        // Настройка ИИ
+        @Override
+        protected void registerGoals() {
+            this.goalSelector.addGoal(0, new FloatGoal(this)); // Не тонуть
+            this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 1.0D)); // Бродить, избегая воды
+            this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 6.0F)); // Смотреть на игрока
+        }
+
+        @Override
+        public boolean isFood(ItemStack stack) {
+            return false; // Оставь false, или верни true для конкретного предмета, если хочешь его разводить
+        }
     }
 }
