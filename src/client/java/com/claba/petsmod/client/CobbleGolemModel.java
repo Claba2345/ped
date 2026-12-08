@@ -106,9 +106,12 @@ public class CobbleGolemModel<T extends Entity> extends EntityModel<T> {
         // Анимация добавляется сюда
     }
 
-    @Override
+       @Override
     public void renderToBuffer(PoseStack poseStack, VertexConsumer vertexConsumer, int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
+        poseStack.pushPose();
+        poseStack.translate(0.0D, -0.75D, 0.0D);
         bb_main.render(poseStack, vertexConsumer, packedLight, packedOverlay, red, green, blue, alpha);
         waist.render(poseStack, vertexConsumer, packedLight, packedOverlay, red, green, blue, alpha);
+        poseStack.popPose();
     }
 }
