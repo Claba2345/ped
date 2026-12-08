@@ -141,14 +141,15 @@ public class PetsMod implements ModInitializer {
         @Nullable
         public Player getOwner() { return this.ownerUUID == null ? null : this.level().getPlayerByUUID(this.ownerUUID); }
 
-        @Override
-        public void onAddedToWorld() {
-            super.onAddedToWorld();
+               @Override
+        public void tick() {
+            super.tick();
             if (!this.level().isClientSide && this.ownerUUID == null) {
                 Player nearest = this.level().getNearestPlayer(this, 12.0D);
                 if (nearest != null) this.ownerUUID = nearest.getUUID();
             }
         }
+
 
         @Override
         public void addAdditionalSaveData(CompoundTag tag) {
